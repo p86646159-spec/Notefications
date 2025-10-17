@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="192" height="192" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg">
+  <rect width="192" height="192" rx="32" fill="#7b1fa2"/>
+  <g transform="translate(36,36)" fill="#fff">
+    <!-- simple bell icon -->
+    <path d="M60 8c-18 0-32 14-32 32v8c0 2-2 4-4 6-2 2-4 5-4 9h76c0-4-2-7-4-9-2-2-4-4-4-6v-8c0-18-14-32-32-32zM54 112c6 0 12-4 12-12h-24c0 8 6 12 12 12z" opacity="0.95"/>
+  </g>
+</svg>

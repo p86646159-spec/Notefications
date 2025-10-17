@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Offline Eslatma — Yumshoq Signal (PWA)</title>
+  <meta name="theme-color" content="#7b1fa2" />
+  <link rel="manifest" href="/manifest.json">
+  <style>
+    :root{
+      --bg1:#4b0082; --bg2:#7b1fa2;
+      --muted: rgba(255,255,255,0.78);
+      --card: rgba(255,255,255,0.04);
+      --radius:12px;
+    }
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial;background:linear-gradient(135deg,var(--bg1),var(--bg2));color:#fff}
+    .wrap{max-width:920px;margin:36px auto;padding:20px}
+    header{display:flex;gap:12px;align-items:center;margin-bottom:18px}
+    .logo{width:56px;height:56px;border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,0.12),rgba(255,255,255,0.03));display:flex;align-items:center;justify-content:center;font-weight:700;color:#ffd7ff}
+    h1{margin:0;font-size:20px}
+    .lead{margin:6px 0 0 0;color:var(--muted);font-size:13px}
+    .card{background:linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.02));border-radius:var(--radius);padding:16px;margin-top:12px;border:1px solid rgba(255,255,255,0.06)}
+    form.form{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+    .field{display:flex;flex-direction:column;gap:6px;flex:1 1 220px}
+    label{font-size:13px;color:var(--muted)}
+    input, select{background:transparent;border:1px solid rgba(255,255,255,0.12);padding:10px 12px;border-radius:8px;color:white;outline:none}
+    .controls{display:flex;gap:8px;align-items:center}
+    button{padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.03);color:white;cursor:pointer}
+    button.primary{background:linear-gradient(180deg,#ffebff,#ffd7ff);color:#350043;border:none}
+    .mutedSmall{color:var(--muted);font-size:13px}
+    #list{margin-top:10px;display:grid;gap:10px}
+    .task{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:10px;background:var(--card);border:1px solid rgba(255,255,255,0.04)}
+    .toast{position:fixed;right:18px;bottom:18px;background:rgba(0,0,0,0.6);color:white;padding:10px 14px;border-radius:10px;display:none}
+    .toast.show{display:block}
+    .small{padding:8px 10px;font-size:13px}
+    @media (max-width:640px){.form{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="logo">EZ</div>
+      <div>
+        <h1>Offline Eslatma — Yumshoq Signal</h1>
+        <p class="lead">Sahifa ochiq bo'lsa bildirishnoma va yumshoq signal beradi. (GitHub Pages/HTTPS talab)</p>
+      </div>
+    </header>
+
+    <div class="card" aria-labelledby="form-title">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div id="form-title"><strong>Yangi eslatma</strong></div>
+          <div class="mutedSmall" style="margin-top:6px">Avval bildirishnoma ruxsatini va "Tovushni sinash" tugmasini bosing.</div>
+        </div>
+        <div class="controls">
+          <button id="reqPerm" class="small">Bildirishnoma</button>
+          <button id="testSoundBtn" class="small">Tovushni sinash</button>
+        </div>
+      </div>
+
+      <form class="form" onsubmit="return false;" style="margin-top:12px;">
+        <div class="field">
+          <label for="title">Nom</label>
+          <input id="title" type="text" placeholder="Masalan: Doktor ko'rik" />
+        </div>
+
+        <div class="field">
+          <label for="when">Vaqt (sana + vaqt)</label>
+          <input id="when" type="datetime-local" />
+        </div>
+
+        <div class="field">
+          <label for="duration">Signal davomiyligi (soniya)</label>
+          <select id="duration">
+            <option value="2">2s — qisqa</option>
+            <option value="4" selected>4s — o‘rtacha</option>
+            <option value="6">6s — uzun</option>
+          </select>
+        </div>
+
+        <div class="field" style="flex:0 0 220px">
+          <label for="volume">Ovoz darajasi (0 — juda sokin)</label>
+          <div style="display:flex;align-items:center;gap:8px">
+            <input id="volume" type="range" min="0" max="100" step="1" value="20" />
+            <div id="volLabel" class="mutedSmall">20%</div>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:flex-end;gap:8px">
+          <button id="addBtn" class="primary">Eslatma qo'shish</button>
+        </div>
+      </form>
+    </div>
+
+    <h2 style="margin-top:18px">Kutilayotgan eslatmalar</h2>
+    <div id="list" class="card" style="padding:12px">
+      <div class="mutedSmall">Hozircha eslatma yo'q</div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // PWA-ready offline reminder app (works while page open)
+    const STORAGE_KEY = 'offline_reminders_v1';
+    let tasks = [];
+    let audioCtx = null;
+    let audioUnlocked = false;
+
+    const volSlider = document.getElementById('volume');
+    const volLabel = document.getElementById('volLabel');
+
+    volSlider.addEventListener('input', () => {
+      volLabel.textContent = volSlider.value + '%';
+    });
+
+    async function unlockAudio() {
+      if (!audioCtx) {
+        try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { audioCtx = null; }
+      }
+      if (!audioCtx) return false;
+      if (audioCtx.state === 'suspended') {
+        try { await audioCtx.resume(); } catch(e){}
+      }
+      audioUnlocked = audioCtx.state === 'running';
+      return audioUnlocked;
+    }
+
+    function playAlarmSound(durationMs = 4000, volumeFactor = 0.2) {
+      if (!audioCtx) {
+        try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ audioCtx = null; }
+      }
+      if (!audioCtx || audioCtx.state !== 'running') {
+        showToast("Ovoz chalib bo'lmadi — 'Tovushni sinash' tugmasini bosing.");
+        return;
+      }
+      const now = audioCtx.currentTime;
+      const dur = Math.max(150, durationMs) / 1000.0;
+      const osc = audioCtx.createOscillator();
+      const osc2 = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine'; osc2.type = 'sine';
+      osc.frequency.setValueAtTime(400, now);
+      osc2.frequency.setValueAtTime(430, now);
+      osc.frequency.linearRampToValueAtTime(700, now + dur);
+      osc2.frequency.linearRampToValueAtTime(740, now + dur);
+      const peak = Math.max(0.01, Math.min(1, volumeFactor));
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(peak * 0.06, now + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain); osc2.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(now); osc2.start(now); osc.stop(now + dur + 0.02); osc2.stop(now + dur + 0.02);
+      setTimeout(()=>{ try{ osc.disconnect(); osc2.disconnect(); gain.disconnect(); }catch(e){} }, (dur+0.1)*1000);
+    }
+
+    function showToast(msg, t = 3000) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._hide);
+      el._hide = setTimeout(()=>el.classList.remove('show'), t);
+    }
+
+    async function ensureNotificationPermission() {
+      if (!('Notification' in window)) { alert("Bu brauzer bildirishnomalarni qo'llab-quvvatlamaydi."); return false; }
+      if (Notification.permission === 'granted') return true;
+      if (Notification.permission === 'denied') { alert("Bildirishnoma rad etilgan. Brauzer sozlamalarida o'zgartiring."); return false; }
+      const p = await Notification.requestPermission();
+      return p === 'granted';
+    }
+
+    function showSystemNotification(task) {
+      try {
+        const n = new Notification('Eslatma', { body: task.title, tag: 'rem-'+task.id, renotify: true });
+        n.onclick = () => { window.focus(); n.close(); };
+      } catch(e) { showToast('Eslatma: ' + task.title); }
+    }
+
+    function scheduleTaskObj(taskObj) {
+      const ex = tasks.findIndex(t => t.id === taskObj.id);
+      if (ex >= 0) { clearTimeout(tasks[ex].timeoutId); tasks.splice(ex,1); }
+      const now = Date.now();
+      const ms = taskObj.timeMillis - now;
+      if (ms <= 0) {
+        const vol = Number(volSlider.value)/100;
+        unlockAudio().then(()=> playAlarmSound(taskObj.durationMs || 4000, vol));
+        ensureNotificationPermission().then(ok => ok ? showSystemNotification(taskObj) : showToast(taskObj.title));
+        const stored = loadStoredTasks().filter(t => t.id !== taskObj.id);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+        renderList();
+        return;
+      }
+      const timeoutId = setTimeout(()=> {
+        const vol = Number(volSlider.value)/100;
+        unlockAudio().then(()=> playAlarmSound(taskObj.durationMs || 4000, vol));
+        ensureNotificationPermission().then(ok => ok ? showSystemNotification(taskObj) : showToast(taskObj.title));
+        const idx = tasks.findIndex(t => t.id === taskObj.id);
+        if (idx >= 0) tasks.splice(idx,1);
+        const stored = loadStoredTasks().filter(t => t.id !== taskObj.id);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+        renderList();
+      }, ms);
+      tasks.push({ id: taskObj.id, title: taskObj.title, timeMillis: taskObj.timeMillis, timeoutId, durationMs: taskObj.durationMs });
+    }
+
+    function renderList() {
+      const container = document.getElementById('list');
+      container.innerHTML = '';
+      tasks.sort((a,b)=>a.timeMillis-b.timeMillis);
+      if (tasks.length === 0) { container.innerHTML = "<div class='mutedSmall'>Hozircha eslatma yo'q</div>"; return; }
+      tasks.forEach(t => {
+        const el = document.createElement('div');
+        el.className = 'task';
+        el.innerHTML = `<div><strong>${escapeHtml(t.title)}</strong><div class="mutedSmall">${formatTime(t.timeMillis)}</div></div>
+                        <div><button class="small cancel" data-id="${t.id}">Bekor qilish</button></div>`;
+        container.appendChild(el);
+      });
+      container.querySelectorAll('.cancel').forEach(btn => btn.addEventListener('click', () => {
+        const id = Number(btn.getAttribute('data-id'));
+        const idx = tasks.findIndex(x => x.id === id);
+        if (idx >= 0) { clearTimeout(tasks[idx].timeoutId); tasks.splice(idx,1); const stored = loadStoredTasks().filter(x=>x.id!==id); localStorage.setItem(STORAGE_KEY, JSON.stringify(stored)); renderList(); showToast('Eslatma bekor qilindi'); }
+      }));
+    }
+
+    function escapeHtml(s){ return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+    function formatTime(ms){ return new Date(ms).toLocaleString(); }
+    function loadStoredTasks(){ const r = localStorage.getItem(STORAGE_KEY); if(!r) return []; try{return JSON.parse(r);}catch(e){return [];} }
+
+    function init() {
+      const saved = loadStoredTasks();
+      saved.forEach(t => scheduleTaskObj(t));
+      renderList();
+      if (Notification && Notification.permission === 'granted') showToast('Bildirishnoma ruxsati berilgan');
+    }
+
+    // Handlers
+    document.getElementById('reqPerm').addEventListener('click', async () => {
+      const ok = await ensureNotificationPermission();
+      showToast(ok ? 'Bildirishnoma ruxsati berildi' : 'Ruxsat berilmadi');
+    });
+
+    document.getElementById('testSoundBtn').addEventListener('click', async () => {
+      const ok = await unlockAudio();
+      if (ok) {
+        const dur = Number(document.getElementById('duration').value || 4) * 1000;
+        const vol = Number(volSlider.value)/100;
+        playAlarmSound(dur, vol);
+        showToast('Tovush sinovdan o‘tdi (' + Math.round(vol*100) + '%)');
+      } else showToast("Brauzer audio ruxsati olinmadi — sahifada bir elementni bosing.");
+    });
+
+    document.getElementById('addBtn').addEventListener('click', async () => {
+      const title = document.getElementById('title').value.trim();
+      const when = document.getElementById('when').value;
+      const durationSec = Number(document.getElementById('duration').value || 4);
+      if (!title || !when) { alert("Iltimos, nom va vaqtni to'ldiring."); return; }
+      const timeMillis = new Date(when).getTime();
+      if (isNaN(timeMillis)) { alert("Noto'g'ri vaqt."); return; }
+      const permOk = await ensureNotificationPermission();
+      if (!permOk) { showToast('Bildirishnoma ruxsati kerak'); return; }
+      const id = Date.now() + Math.floor(Math.random()*1000);
+      const obj = { id, title, timeMillis, durationMs: durationSec*1000 };
+      const existing = loadStoredTasks(); existing.push(obj); localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
+      scheduleTaskObj(obj); renderList();
+      document.getElementById('title').value = ''; document.getElementById('when').value = '';
+      showToast('Eslatma saqlandi');
+    });
+
+    // Register service worker (PWA)
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/service-worker.js').then(reg => {
+        console.log('SW registered:', reg);
+      }).catch(err => console.error('SW register failed:', err));
+    }
+
+    window.addEventListener('load', init);
+  </script>
+</body>
+</html>
